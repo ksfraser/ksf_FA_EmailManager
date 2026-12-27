@@ -213,9 +213,16 @@ class hooks_ksf_FA_EmailManager extends hooks {
         chdir($module_dir);
         $output = array();
         $return_code = 0;
-        exec('composer install --no-interaction --prefer-dist 2>&1', $output, $return_code);
+        exec('composer install --no-dev --no-interaction --prefer-dist 2>&1', $output, $return_code);
         if ($return_code !== 0) {
-            error_log('KSF Module: composer install failed: ' . implode("\n", $output));
+            if (function_exists('hook_invoke_all')) {
+                hook_invoke_all('ksf_log', [
+                    'module' => $this->module_name,
+                    'level' => 'error',
+                    'message' => 'composer install failed',
+                    'context' => ['output' => implode("\n", $output)],
+                ]);
+            }
         }
     }
 }
