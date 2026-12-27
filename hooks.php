@@ -68,6 +68,8 @@ class hooks_ksf_FA_EmailManager extends hooks {
                     $page."mailing_lists.php", 'SA_ksf_FA_EmailManagerMANAGE', MENU_ENTRY);
                 $app->add_lapp_function(3, _("Email Campaigns"),
                     $page."campaigns.php", 'SA_ksf_FA_EmailManagerVIEW', MENU_ENTRY);
+                $app->add_lapp_function(4, _("Templates"),
+                    $page."templates.php", 'SA_ksf_FA_EmailManagerMANAGE', MENU_SETTINGS);
                 break;
         }
     }
@@ -112,6 +114,8 @@ class hooks_ksf_FA_EmailManager extends hooks {
             'ksf_em_mailing_lists.sql'   => array('ksf_em_mailing_lists'),
             'ksf_em_subscribers.sql'     => array('ksf_em_subscribers'),
             'ksf_em_routes.sql'          => array('ksf_em_routes'),
+            'ksf_em_templates.sql'       => array('ksf_em_templates'),
+            'ksf_em_campaign_tracking.sql' => array('ksf_em_campaign_tracking'),
         );
         $ok = $this->update_databases($company, $updates, $check_only);
 

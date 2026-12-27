@@ -347,3 +347,196 @@ function route_email($email_id)
     
     return ['action' => 'ticket', 'reason' => 'default'];
 }
+
+/**
+ * Add an email template / canned reply.
+ *
+ * @param array $data {template_name, subject, body, is_canned, is_active}
+ * @return int New template id
+ */
+function add_email_template($data)
+{
+    $sql = "INSERT INTO " . TB_PREF . "ksf_em_templates
+        (template_name, subject, body, is_canned, is_active)
+    VALUES (" . db_escape($data['template_name']) . ",
+            " . db_escape($data['subject']) . ",
+            " . db_escape($data['body']) . ",
+            " . db_escape($data['is_canned'] ?? 0) . ",
+            " . db_escape($data['is_active'] ?? 1) . ")";
+    db_query($sql, "Could not add email template");
+    return db_insert_id();
+}
+
+/**
+ * Get a single template by id.
+ *
+ * @param int $id Template id
+ * @return array|null
+ */
+function get_email_template($id)
+{
+    $sql = "SELECT * FROM " . TB_PREF . "ksf_em_templates WHERE id = " . db_escape($id);
+    $result = db_query($sql, "Could not get email template");
+    return db_fetch_assoc($result);
+}
+
+/**
+ * List templates, optionally filtered to canned replies only.
+ *
+ * @param bool $canned_only When true, return only canned replies
+ * @return array
+ */
+function list_email_templates($canned_only = false)
+{
+    $sql = "SELECT * FROM " . TB_PREF . "ksf_em_templates WHERE is_active = 1";
+    if ($canned_only) {
+        $sql .= " AND is_canned = 1";
+    }
+    $sql .= " ORDER BY template_name";
+    $result = db_query($sql, "Could not list email templates");
+    $out = [];
+    while ($row = db_fetch_assoc($result)) {
+        $out[] = $row;
+    }
+    return $out;
+}
+
+/**
+ * Render a template by substituting {token} placeholders from a data array.
+ *
+ * Unknown tokens are left literal (never throw).
+ *
+ * @param string $templateBody Raw template body
+ * @param array $data Token => value pairs
+ * @return string Rendered body
+ */
+function render_email_template($templateBody, array $data = [])
+{
+    $body = $templateBody;
+    foreach ($data as $token => $value) {
+        $body = str_replace('{' . $token . '}', (string) $value, $body);
+    }
+    return $body;
+}
+
+/**
+ * Send an email via the ksf_FA_Mail mailer service and record it as an
+ * outbound communication.
+ *
+ * @param string $toEmail
+ * @param string $toName
+ * @param string $subject
+ * @param string $body
+ * @param string $fromEmail
+ * @param string $fromName
+ * @param string $accountType
+ * @return bool True if accepted for delivery
+ */
+function send_email($toEmail, $toName, $subject, $body, $fromEmail, $fromName = '', $accountType = '')
+{
+    if (!function_exists('ksf_mail_send')) {
+        $mailPath = dirname(__DIR__, 2) . '/ksf_FA_Mail/includes/mail_service.inc';
+        if (file_exists($mailPath)) {
+            require_once $mailPath;
+        }
+    }
+
+    $result = false;
+    if (function_exists('ksf_mail_send')) {
+        $result = ksf_mail_send($toEmail, $toName, $subject, $body, $fromEmail, $fromName, $accountType);
+    }
+
+    // Record outbound communication regardless of delivery result for audit.
+    $commData = [
+        'direction'      => 'OUT',
+        'type'           => 'email',
+        'subject'        => $subject,
+        'body'           => $body,
+        'from_address'   => $fromEmail,
+        'from_name'      => $fromName,
+        'to_address'     => $toEmail,
+        'to_name'        => $toName,
+        'status'         => $result ? 'sent' : 'failed',
+        'sent_at'        => date('Y-m-d H:i:s'),
+        'account_type'   => $accountType,
+    ];
+    if (function_exists('add_communication')) {
+        add_communication($commData);
+    }
+
+    // Record campaign tracking if a campaign context is present.
+    $campaignId = isset($_POST['campaign_id']) ? (int) $_POST['campaign_id'] : 0;
+    if ($campaignId > 0 && function_exists('record_campaign_send')) {
+        record_campaign_send($campaignId, $toEmail, $toName);
+    }
+
+    return $result;
+}
+
+/**
+ * Record a campaign send for a contact email.
+ *
+ * @param int $campaignId
+ * @param string $email
+ * @param string $name
+ * @return void
+ */
+function record_campaign_send(int $campaignId, string $email, string $name = ''): void
+{
+    $sql = "INSERT IGNORE INTO " . TB_PREF . "ksf_em_campaign_tracking
+        (campaign_id, email, sent_at, channel)
+        VALUES (" . (int) $campaignId . ", " . db_escape($email) . ", NOW(), 'email')";
+    db_query($sql, "Cannot record campaign send");
+}
+
+/**
+ * Mark a campaign send as opened.
+ *
+ * @param int $campaignId
+ * @param string $email
+ * @return void
+ */
+function record_campaign_open(int $campaignId, string $email): void
+{
+    $sql = "UPDATE " . TB_PREF . "ksf_em_campaign_tracking
+        SET opened = 1, opened_at = NOW()
+        WHERE campaign_id = " . (int) $campaignId . " AND email = " . db_escape($email);
+    db_query($sql, "Cannot record campaign open");
+}
+
+/**
+ * Mark a campaign send as clicked.
+ *
+ * @param int $campaignId
+ * @param string $email
+ * @return void
+ */
+function record_campaign_click(int $campaignId, string $email): void
+{
+    $sql = "UPDATE " . TB_PREF . "ksf_em_campaign_tracking
+        SET clicked = 1, clicked_at = NOW()
+        WHERE campaign_id = " . (int) $campaignId . " AND email = " . db_escape($email);
+    db_query($sql, "Cannot record campaign click");
+}
+
+/**
+ * Get campaign tracking summary.
+ *
+ * @param int $campaignId
+ * @return array
+ */
+function get_campaign_tracking(int $campaignId): array
+{
+    $sql = "SELECT COUNT(*) AS total,
+                   SUM(opened) AS opened,
+                   SUM(clicked) AS clicked
+            FROM " . TB_PREF . "ksf_em_campaign_tracking
+            WHERE campaign_id = " . (int) $campaignId;
+    $result = db_query($sql, "Cannot get campaign tracking");
+    $row = db_fetch_assoc($result);
+    return [
+        'total'  => (int) ($row['total'] ?? 0),
+        'opened' => (int) ($row['opened'] ?? 0),
+        'clicked' => (int) ($row['clicked'] ?? 0),
+    ];
+}

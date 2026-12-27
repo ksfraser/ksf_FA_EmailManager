@@ -59,3 +59,7 @@ The `SS_ksf_FA_<Module>` base constant is defined per-module (typically a distin
 - Check `db.inc` files (not just `*.php`) for PHP version compatibility
 - Add PHPUnit suite if module lacks one
 - Deploy updated `AGENTS_ARCH.md` to all holders (hardlinked file)
+
+## TODO — Cross-module logging/media
+
+- Sweep ALL `*_FA_*` modules: replace `error_log()` and other native PHP logging with `ksf_FA_Logging` hook-based logging (container stderr/journal is unreliable for FA module diagnostics; FA native logging is inconsistent).

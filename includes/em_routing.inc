@@ -189,7 +189,7 @@ function sync_email_account($account_id)
         $synced++;
     }
     
-    $sql = "UPDATE " . TB_PREF . "ksf_em_accounts SET last_sync = NOW() WHERE id = " . db_escape($account_id);
+    $sql = "UPDATE " . TB_PREF . "ksf_em_accounts SET last_sync = NOW(), last_import = NOW() WHERE id = " . db_escape($account_id);
     db_query($sql, "Could not update last sync");
     
     imap_close($imap);

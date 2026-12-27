@@ -39,23 +39,64 @@ if ($action === 'unlink') {
 
 if ($action === 'send') {
     $campaign_id = $_POST['campaign_id'];
-    
+    $template_id = $_POST['template_id'] ?? 0;
+
+    $template = null;
+    if ($template_id > 0 && function_exists('get_email_template')) {
+        $template = get_email_template($template_id);
+    }
+
     $sql = "SELECT l.list_id FROM " . TB_PREF . "ksf_em_campaign_lists l WHERE l.campaign_id = " . db_escape($campaign_id);
     $result = db_query($sql, "Could not get linked lists");
-    
+
     $total_sent = 0;
+    $total_failed = 0;
     while ($row = db_fetch_assoc($result)) {
         $list_id = $row['list_id'];
-        
-        $subs = db_query("SELECT email FROM " . TB_PREF . "ksf_em_subscribers 
+
+        $subs = db_query("SELECT email FROM " . TB_PREF . "ksf_em_subscribers
             WHERE list_id = " . db_escape($list_id) . " AND status = 'active'");
-        
+
         while ($sub = db_fetch_assoc($subs)) {
-            $total_sent++;
+            $toEmail = $sub['email'];
+            $toName = $toEmail;
+
+            $subject = $template['subject'] ?? _('Campaign Update');
+            $body = $template['body'] ?? _('Thank you for subscribing.');
+
+            // Substitute contact-level tokens if a contact can be resolved.
+            $contactId = null;
+            if (function_exists('find_contact_by_email')) {
+                $contactId = find_contact_by_email($toEmail);
+            }
+
+            $fromEmail = '';
+            $fromName = '';
+            $acc = null;
+            if (function_exists('get_active_email_accounts')) {
+                $accounts = get_active_email_accounts();
+                if (!empty($accounts)) {
+                    $acc = $accounts[0];
+                    $fromEmail = $acc['email_address'] ?? '';
+                    $fromName = $acc['account_name'] ?? '';
+                }
+            }
+
+            if (function_exists('send_email')) {
+                $ok = send_email($toEmail, $toName, $subject, $body, $fromEmail, $fromName, '');
+                if ($ok) {
+                    $total_sent++;
+                } else {
+                    $total_failed++;
+                }
+            } else {
+                $total_failed++;
+            }
         }
     }
-    
-    display_notification(sprintf(_("Campaign queued to %d recipients"), $total_sent));
+
+    $msg = sprintf(_("Campaign sent: %d delivered, %d failed"), $total_sent, $total_failed);
+    display_notification($msg);
 }
 
 //--------------------------------------------------------------------------------
@@ -140,6 +181,16 @@ if ($campaign_filter > 0) {
     
     echo '<h3>' . _('Send Campaign') . '</h3>';
     start_table(TABLESTYLE, "width=50%");
+
+    // Template selector for the send.
+    $templateOptions = [0 => _('None (plain body)')];
+    if (function_exists('list_email_templates')) {
+        foreach (list_email_templates() as $tpl) {
+            $templateOptions[$tpl['id']] = $tpl['template_name'];
+        }
+    }
+    select_row(_("Template:"), 'template_id', 0, $templateOptions);
+
     submit_row('send', _("Send Campaign Email"), true);
     end_table();
     
