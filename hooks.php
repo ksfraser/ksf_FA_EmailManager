@@ -216,12 +216,13 @@ class hooks_ksf_FA_EmailManager extends hooks {
         exec('composer install --no-dev --no-interaction --prefer-dist 2>&1', $output, $return_code);
         if ($return_code !== 0) {
             if (function_exists('hook_invoke_all')) {
-                hook_invoke_all('ksf_log', [
+                $payload = [
                     'module' => $this->module_name,
                     'level' => 'error',
                     'message' => 'composer install failed',
                     'context' => ['output' => implode("\n", $output)],
-                ]);
+                ];
+                hook_invoke_all('ksf_log', $payload);
             }
         }
     }
